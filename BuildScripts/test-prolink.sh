@@ -7,9 +7,9 @@ tests=BuildScripts/ProLinkTests
 scratch="$(mktemp -d)"
 trap 'rm -f "$scratch/test"; rmdir "$scratch"' EXIT
 
-for suite in JoyLab Handshake ProInput Feedback; do
+for suite in JoyLab Handshake ProInput Feedback SystemJoy; do
   xcrun swiftc -D JOY_TEST -swift-version 5 -parse-as-library \
-    "$sources"/PL{Protocol,Handshake,Discovery,JoyRouting,ProInput,Feedback}.swift \
+    "$sources"/PL{Protocol,Handshake,Discovery,JoyRouting,ProInput,Feedback,SystemJoyMapping}.swift \
     "$tests/${suite}Tests.swift" -o "$scratch/test"
   "$scratch/test"
 done

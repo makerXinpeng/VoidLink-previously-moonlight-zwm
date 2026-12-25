@@ -2,6 +2,9 @@ import Foundation
 #if canImport(UIKit)
 import UIKit
 #endif
+#if os(iOS)
+import GameController
+#endif
 
 @objc protocol ProLinkSink: AnyObject {
     func proNativeMask() -> UInt16
@@ -11,6 +14,21 @@ import UIKit
     func proMotion(_ player: UInt8, type: UInt8, x: Float, y: Float, z: Float)
     @objc(proInput:flags:lt:rt:lx:ly:rx:ry:)
     func proInput(_ player: UInt8, flags: UInt32, lt: UInt8, rt: UInt8, lx: Int16, ly: Int16, rx: Int16, ry: Int16)
+}
+
+protocol PadEndpoint: AnyObject {
+    var id: UUID { get }
+    var model: PadKind { get }
+    var live: Bool { get }
+    var motion: PadMotion? { get }
+    var motorReady: Bool { get }
+    var motionInfo: String { get set }
+    var motionUsesSystemAxes: Bool { get }
+    func drive(_ low: UInt16, _ high: UInt16, duration: Double)
+}
+
+extension LabSession: PadEndpoint {
+    var motionUsesSystemAxes: Bool { false }
 }
 
 @objc(ProLinkBridge) final class ProLinkBridge: NSObject {
@@ -41,7 +59,7 @@ import UIKit
             sink.proInput(index, flags:input.flags, lt:input.lt, rt:input.rt,
                           lx:input.lx, ly:input.ly, rx:input.rx, ry:input.ry)
         }
-        func sense(_ sink: ProLinkSink, _ sample: PadMotion?, _ time: Double, sideways: PadKind?) {
+        func sense(_ sink: ProLinkSink, _ sample: PadMotion?, _ time: Double, sideways: PadKind?, systemAxes: Bool = false) {
             guard let sample else {
                 guard sending else { return }
                 if gyroHz > 0 { sink.proMotion(index,type:2,x:0,y:0,z:0) }
@@ -52,6 +70,11 @@ import UIKit
                 return
             }
             func send(_ v:SIMD3<Float>, _ type:UInt8) {
+                if systemAxes {
+                    sink.proMotion(index, type: type, x: v.x, y: v.y, z: v.z)
+                    sending = true
+                    return
+                }
                 // Rotate horizontal Joy-Con axes before converting to SDL coordinates.
                 var x = v.x, y = v.y
                 if sideways == .left { x = -v.y; y = v.x }
@@ -65,6 +88,31 @@ import UIKit
     }
 
     let hub = PadHub()
+#if os(iOS)
+    let system = SystemJoyHub()
+    @objc(managesSystemController:)
+    class func managesSystemController(_ controller: GCController) -> Bool {
+        SystemJoyHub.kind(controller) != nil
+    }
+    @objc class func refreshSystemControllers() {
+        onMain { shared.system.refresh() }
+    }
+#endif
+    var players: [PlayerPad] {
+#if os(iOS)
+        let physical = system.sessions.map(\.physical) + hub.physicalPads
+#else
+        let physical = hub.physicalPads
+#endif
+        return JoyRouting.players(physical, joined: hub.joined)
+    }
+    private var endpoints: [PadEndpoint] {
+        var all: [PadEndpoint] = hub.sessions.map { $0 as PadEndpoint }
+#if os(iOS)
+        all.append(contentsOf: system.sessions.map { $0 as PadEndpoint })
+#endif
+        return all
+    }
     private let lock = NSLock()
     private var count = 0
     private weak var sink: ProLinkSink?
@@ -76,6 +124,10 @@ import UIKit
 
     private override init() {
         super.init()
+#if os(iOS)
+        system.onInput = { [weak self] source in self?.deliver(source) }
+        if Thread.isMainThread { system.refresh() }
+#endif
         hub.onInput = { [weak self] source in self?.deliver(source) }
         observer = NotificationCenter.default.addObserver(forName: UIApplication.didEnterBackgroundNotification,
             object:nil,queue:.main) { [weak self] _ in self?.hub.background() }
@@ -83,8 +135,8 @@ import UIKit
     deinit { if let observer { NotificationCenter.default.removeObserver(observer) } }
 
     private static func slots(_ count:Int, _ native:UInt16) -> [UInt8] {
-        // OSC shares P1 as before. Skip players reserved for native multiplayer controllers.
-        (UInt8(0)..<16).filter { $0 == 0 || native & (1 << $0) == 0 }.prefix(count).map { $0 }
+        // Keep each BLE/system bridge port separate from controllers managed by VoidLink.
+        (UInt8(0)..<16).filter { native & (1 << $0) == 0 }.prefix(count).map { $0 }
     }
     @objc(maskAlongside:)
     class func mask(alongside native:UInt16) -> UInt16 {
@@ -98,7 +150,7 @@ import UIKit
         ports.indices.contains(order) ? Int(ports[order].index)+1 : order+1
     }
     func pauseForTesting(_ value: Bool) {
-        for s in hub.sessions { s.drive(0,0,duration:0) }
+        for s in endpoints { s.drive(0,0,duration:0) }
         testing = value
         deliver(nil,force:true)
     }
@@ -149,8 +201,9 @@ import UIKit
     private static func onMain(_ body: @escaping () -> Void) {
         if Thread.isMainThread { body() } else { DispatchQueue.main.sync(execute:body) }
     }
-    private func devices(_ ids:[UUID]) -> [LabSession] {
-        ids.compactMap { id in hub.sessions.first { $0.id == id } }
+    private func devices(_ ids:[UUID]) -> [PadEndpoint] {
+        let all = endpoints
+        return ids.compactMap { id in all.first { $0.id == id } }
     }
     private func release(_ port:Port, _ target:ProLinkSink) {
         port.sense(target,nil,0,sideways:nil)
@@ -170,7 +223,7 @@ import UIKit
     }
     private func deliver(_ source:UUID?,force:Bool = false) {
         guard Thread.isMainThread else { return }
-        let players = hub.players
+        let players = self.players
         lock.lock()
         count = players.count
         lock.unlock()
@@ -215,7 +268,8 @@ import UIKit
             let pad = devices(port.ids).last { $0.live && $0.motion != nil }
             if testing || pad == nil { port.sense(sink,nil,now,sideways:nil) }
             else if source == pad?.id || force || changed {
-                port.sense(sink,pad?.motion,now,sideways:port.ids.count == 1 ? pad?.model : nil)
+                port.sense(sink,pad?.motion,now,sideways:port.ids.count == 1 ? pad?.model : nil,
+                           systemAxes:pad?.motionUsesSystemAxes == true)
             }
         }
     }

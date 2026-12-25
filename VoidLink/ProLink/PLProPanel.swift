@@ -23,9 +23,10 @@ struct ProPanel: View {
     @AppStorage("proLinkLetters") private var letters = false
     @AppStorage("proLinkStreamMotion") private var streamMotion = true
     @ObservedObject var hub: PadHub
+    @ObservedObject var system: SystemJoyHub
     @SwiftUI.State private var showLog = false
     @SwiftUI.State private var log = ""
-    private var players: [PlayerPad] { hub.players }
+    private var players: [PlayerPad] { ProLinkBridge.shared.players }
     var body: some View {
         GeometryReader { geo in
             let wide = geo.size.width >= 950
@@ -36,10 +37,10 @@ struct ProPanel: View {
                             .frame(width:48,height:48).background(mint, in:RoundedRectangle(cornerRadius:16)).foregroundColor(.black)
                         VStack(alignment:.leading,spacing:1) {
                             Text("ProLink").font(.system(size:28,weight:.bold,design:.rounded))
-                            Text("Joy-Con 2 和 Pro 2").font(.caption).foregroundColor(mist)
+                            Text("J20、Joy-Con 2 和 Pro 2").font(.caption).foregroundColor(mist)
                         }
                         Spacer()
-                        Button { log = hub.diagnostics; showLog = true } label: {
+                        Button { log = system.diagnostics + "\n\n" + hub.diagnostics; showLog = true } label: {
                             Label("诊断",systemImage:"waveform.path.ecg").font(.subheadline.bold()).frame(minHeight:42)
                         }
                         Button { dismiss() } label: {
@@ -63,6 +64,7 @@ struct ProPanel: View {
         .preferredColorScheme(.dark)
         .tint(mint)
         .onAppear {
+            system.refresh()
             ProLinkBridge.shared.pauseForTesting(true)
             ProLinkBridge.setLetters(letters)
         }
@@ -85,9 +87,21 @@ struct ProPanel: View {
     }
     private var devices: some View {
         VStack(alignment:.leading,spacing:12) {
+            VStack(alignment:.leading,spacing:10) {
+                Label("J20 · iPad 系统连接", systemImage:"arcade.stick.console").font(.headline)
+                Text("在 iPad「设置 → 蓝牙」中逐只连接，再返回这里。J20 通常显示为一代 Joy-Con。")
+                    .font(.footnote).foregroundColor(mist)
+                Button("刷新系统手柄") { system.refresh() }.buttonStyle(.bordered)
+                if system.sessions.isEmpty {
+                    Text("尚无系统 Joy-Con").font(.caption).foregroundColor(mist)
+                }
+            }.plate()
+            ForEach(system.sessions) { session in
+                SystemJoyCard(session: session)
+            }
             VStack(alignment:.leading,spacing:12) {
                 HStack {
-                    Text("实体手柄").font(.headline)
+                    Text("应用内蓝牙").font(.headline)
                     Spacer()
                     Text("已连接 \(hub.liveCount) 只").font(.subheadline.bold()).foregroundColor(mint)
                 }
@@ -124,6 +138,13 @@ struct ProPanel: View {
                         Spacer()
                         Button("连接") { hub.connect(candidate) }.buttonStyle(.bordered)
                     }
+                }
+                ForEach(hub.j20Probes) { item in
+                    Divider()
+                    LabeledContent(item.name) {
+                        Button("探测服务") { hub.probeJ20(item) }.buttonStyle(.bordered)
+                    }
+                    Text(item.detail).font(.caption.monospaced()).foregroundColor(mist).textSelection(.enabled)
                 }
             }.plate()
             ForEach(hub.sessions) { link in
@@ -170,9 +191,13 @@ struct ProPanel: View {
                 Toggle("串流使用手柄体感（PS 模式）",isOn:$streamMotion).font(.subheadline)
                 Text("体感设置在下次串流生效。合一时优先使用右手柄体感，左右分别震动。")
                     .font(.footnote).foregroundColor(mist)
+                if system.sessions.contains(where: { $0.kind == .pair }) {
+                    Text("iPadOS 当前只提供一对已合一的输入。要独立使用，请先在系统中把它切成左右两只，再回到这里。")
+                        .font(.footnote).foregroundColor(coral)
+                }
                 Text("松开按键并关闭面板即可控制主机。此处测试期间暂停转发。")
                     .font(.footnote).foregroundColor(mist)
-                Text(hub.joined ? "第一只左手柄和第一只右手柄合成一个双摇杆手柄。其余单只按横握处理，Pro 2 独立使用。" : "每只 Joy-Con 单独横握，SL / SR 朝上。单摇杆映射为左摇杆，Pro 2 独立使用。")
+                Text(hub.joined ? "同一连接类型的第一对左右手柄合成一位玩家。其余单只横握，Pro 2 独立使用。" : "每只 Joy-Con 单独横握，SL / SR 朝上。单摇杆映射为左摇杆，Pro 2 独立使用。")
                     .font(.footnote).foregroundColor(mist).fixedSize(horizontal:false,vertical:true)
             }.plate()
             if list.isEmpty {
@@ -190,7 +215,7 @@ struct ProPanel: View {
                     ForEach(list.indices,id:\.self) { i in PlayerCard(number:ProLinkBridge.shared.number(i),pad:list[i]) }
                 }
             }
-            Text("切到后台会断开连接。本机保存上次配对的设备标识和型号，方便整组重连。")
+            Text("切到后台会断开应用内蓝牙。系统手柄仍由 iPadOS 管理。")
                 .font(.caption).foregroundColor(mist).padding(.horizontal,6)
         }
     }
@@ -203,6 +228,43 @@ struct ProPanel: View {
             .overlay(Capsule().strokeBorder(kind.color.opacity(0.72),lineWidth:2))
     }
 }
+private struct SystemJoyCard: View {
+    let session: SystemJoySession
+    var body: some View {
+        VStack(alignment: .leading, spacing: 9) {
+            Text(session.title).font(.headline)
+            Text(session.detail).font(.caption).foregroundColor(mist)
+            let raw = session.raw
+            Text("已测 \(session.tested.count) 键 · \(session.sweeps) 次输入变化").font(.caption.monospacedDigit())
+            Text(raw.keys.isEmpty ? "松开所有按键" : raw.keys.map(\.label).sorted().joined(separator: " · "))
+                .font(.footnote.monospaced()).foregroundColor(mint)
+            HStack {
+                Button("震动") { session.drive(44000,44000,duration:0.35) }
+                    .disabled(!session.motorReady)
+                Button("停止") { session.drive(0,0,duration:0) }
+                    .disabled(!session.motorReady)
+                Button("重置按键记录") { session.resetTest() }
+            }.font(.footnote).buttonStyle(.bordered)
+            Text(session.motorReady ? (session.feedback.isEmpty ? "系统震动可测试" : session.feedback) : "系统未提供震动")
+                .font(.caption).foregroundColor(mist)
+            if let sample = session.motion {
+                if session.gyroReady {
+                    Text(String(format:"陀螺仪  %+.1f  %+.1f  %+.1f °/s",sample.gyro.x,sample.gyro.y,sample.gyro.z))
+                        .font(.caption.monospacedDigit())
+                } else {
+                    Text("系统未提供陀螺仪").font(.caption).foregroundColor(mist)
+                }
+                if session.accelerometerReady {
+                    Text(String(format:"加速度  %+.2f  %+.2f  %+.2f m/s²",sample.accel.x,sample.accel.y,sample.accel.z))
+                        .font(.caption.monospacedDigit())
+                }
+            } else {
+                Text("系统未提供陀螺仪或加速度").font(.caption).foregroundColor(mist)
+            }
+        }.plate().id(session.id)
+    }
+}
+
 private struct Badge: View {
     let kind: PadKind
     var body: some View {
@@ -273,7 +335,7 @@ struct ProSettingsButton: View {
         Button { open = true } label: {
             HStack {
                 Image(systemName: "gamecontroller.fill")
-                Text("ProLink · Joy-Con 2 / Pro 2").font(.headline)
+                Text("ProLink · J20 / Joy-Con 2 / Pro 2").font(.headline)
                 Spacer()
                 Image(systemName: "chevron.right").font(.caption.bold())
             }
@@ -282,6 +344,6 @@ struct ProSettingsButton: View {
         }
         .buttonStyle(.plain)
         .padding(.vertical, 8)
-        .sheet(isPresented: $open) { ProPanel(hub: ProLinkBridge.shared.hub) }
+        .sheet(isPresented: $open) { ProPanel(hub: ProLinkBridge.shared.hub, system: ProLinkBridge.shared.system) }
     }
 }

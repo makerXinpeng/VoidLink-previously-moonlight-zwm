@@ -20,8 +20,8 @@ final class PadHub {
     var sessions = [LabSession]()
     var joined = true
     var onInput:((UUID?) -> Void)?
-    var players:[PlayerPad] {
-        JoyRouting.players(sessions.map { PhysicalPad(id:$0.id,kind:$0.model,frame:$0.live ? $0.frame : JoyFrame()) },joined:joined)
+    var physicalPads:[PhysicalPad] {
+        sessions.map { PhysicalPad(id:$0.id,kind:$0.model,frame:$0.live ? $0.frame : JoyFrame()) }
     }
     func background() { sessions = []; onInput?(nil) }
 }
@@ -101,6 +101,7 @@ final class Receiver:NSObject,ProLinkSink {
         precondition(a.mask == 3 && a.inputs[2] == zero && a.inputs[1]?.rt == 255)
         precondition(a.history.firstIndex(of:"p2:0")! < a.history.firstIndex(of:"mask3")!)
         precondition(ProLinkBridge.mask(alongside:2) == 5)
+        precondition(ProLinkBridge.mask(alongside:1) == 6)
         b.native = 2
         ProLinkBridge.attach(b)
         ProLinkBridge.detach(a)

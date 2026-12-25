@@ -5,12 +5,12 @@ enum JoyRouting {
         var slots: [(order: Int, ids: [UUID], frame: JoyFrame)] = []
 
         if joined {
-            let leftIndex = pads.firstIndex { $0.kind == .left }
-            let rightIndex = pads.firstIndex { $0.kind == .right }
-
             var consumed = Set<Int>()
-            if let leftIndex, let rightIndex, leftIndex != rightIndex {
-                consumed = [leftIndex, rightIndex]
+            for family in [PadFamily.systemJoy, .switch2] {
+                guard let leftIndex = pads.firstIndex(where: { $0.kind == .left && $0.family == family }),
+                      let rightIndex = pads.firstIndex(where: { $0.kind == .right && $0.family == family }) else { continue }
+                consumed.insert(leftIndex)
+                consumed.insert(rightIndex)
                 var keys = pads[leftIndex].frame.keys.union(pads[rightIndex].frame.keys)
                 keys.remove(.sl)
                 keys.remove(.sr)
@@ -35,8 +35,9 @@ enum JoyRouting {
             .sorted { $0.order < $1.order }
             .map { slot in
                 let first = pads[slot.order]
-                let title = slot.ids.count == 2 ? "Joy-Con 2 · 左右合一" :
-                    first.kind.name + (first.kind == .pro ? "" : " · 横握") + " · " + String(first.id.uuidString.suffix(4))
+                let pair = first.family == .systemJoy ? "系统 Joy-Con · 左右合一" : "Joy-Con 2 · 左右合一"
+                let title = slot.ids.count == 2 ? pair :
+                    (first.name ?? first.kind.name) + (first.kind == .pro ? "" : " · 横握") + " · " + String(first.id.uuidString.suffix(4))
                 return PlayerPad(ids: slot.ids, frame: slot.frame, title: title)
             }
     }

@@ -18,6 +18,16 @@ final class PadHub: NSObject, ObservableObject, CBCentralManagerDelegate {
     @Published private(set) var note = "按住每只手柄的 SYNC 键，直到指示灯来回闪动。"
     @Published private(set) var sessions = [LabSession]()
     @Published private(set) var nearby = [Candidate]()
+    @Published private(set) var j20Probes = [J20Probe]()
+    private var j20Active: J20Probe?
+
+    func probeJ20(_ candidate: J20Probe) {
+        guard let manager, manager.state == .poweredOn, j20Active == nil || j20Active?.finished == true else { return }
+        j20Active = candidate
+        candidate.start(manager)
+        watch()
+        objectWillChange.send()
+    }
     var onInput: ((UUID?) -> Void)?
     @Published var joined = UserDefaults.standard.object(forKey:"proLinkJoined") as? Bool ?? true {
         didSet {
@@ -63,10 +73,9 @@ final class PadHub: NSObject, ObservableObject, CBCentralManagerDelegate {
     private(set) var unmatched = [String:Int]()
     var remaining: Int { max(0, Int(ceil(end-now))) }
     var liveCount: Int { sessions.filter(\.live).count }
-    var players: [PlayerPad] {
-        let pads = sessions.filter { $0.stage == .live || ($0.hasPlayed && $0.stage.isBusy) }
+    var physicalPads: [PhysicalPad] {
+        sessions.filter { $0.stage == .live || ($0.hasPlayed && $0.stage.isBusy) }
             .map { PhysicalPad(id:$0.id, kind:$0.model, frame:$0.frame) }
-        return JoyRouting.players(pads, joined: joined)
     }
     var choices: [Candidate] {
         nearby.filter { item in !sessions.contains(where:{ $0.id == item.id }) && !closing.contains(item.id) }
@@ -115,6 +124,9 @@ final class PadHub: NSObject, ObservableObject, CBCentralManagerDelegate {
         nintendo = 0
         unmatched.removeAll()
         nearby.removeAll()
+        j20Active?.finish()
+        j20Active = nil
+        j20Probes.removeAll()
         end = now + 45
         scanning = true
         note = "搜索中，连接第一只后可继续添加其他手柄。"
@@ -134,6 +146,12 @@ final class PadHub: NSObject, ObservableObject, CBCentralManagerDelegate {
         let ids = ad[CBAdvertisementDataServiceUUIDsKey] as? [CBUUID] ?? []
         let hint = PadKind.allCases.first { ids.contains(GATT.backup($0)) || ids.contains(GATT.motorID($0)) }
         let name = ad[CBAdvertisementDataLocalNameKey] as? String ?? peripheral.name
+        if let name, J20Probe.recognizes(name) {
+            if j20Probes.count < 12 && !j20Probes.contains(where: { $0.id == peripheral.identifier }) {
+                j20Probes.append(J20Probe(peripheral, name: name, advertised: ids))
+            }
+            return
+        }
         guard let kind = PadKind.match(bytes, name:name, hint:hint) else {
             if vendor, let bytes {
                 // Only the first nine bytes. Exclude the host address and device names.
@@ -183,6 +201,9 @@ final class PadHub: NSObject, ObservableObject, CBCentralManagerDelegate {
     }
     func background() {
         endScan()
+        j20Active?.finish()
+        j20Active = nil
+        j20Probes.removeAll()
         let callback = onInput
         onInput = nil
         for link in sessions { remove(link) }
@@ -196,6 +217,10 @@ final class PadHub: NSObject, ObservableObject, CBCentralManagerDelegate {
 
     func centralManager(_ central:CBCentralManager, didConnect device:CBPeripheral) {
         guard central === manager else { return }
+        if let probe = j20Active, probe.device === device {
+            probe.connected()
+            return
+        }
         guard let link = sessions.first(where: { $0.device === device && $0.stage != .error }) else {
             central.cancelPeripheralConnection(device)
             return
@@ -211,6 +236,11 @@ final class PadHub: NSObject, ObservableObject, CBCentralManagerDelegate {
     private func lost(_ central:CBCentralManager,_ device:CBPeripheral,_ error:Error?) {
         guard central === manager else { return }
         closing.remove(device.identifier)
+        if let probe = j20Active, probe.device === device {
+            probe.lost("设备断开，未取得蓝牙服务。")
+            objectWillChange.send()
+            return
+        }
         sessions.first { $0.device === device }?.lost(central,device,error)
         onInput?(nil)
         objectWillChange.send()
@@ -231,20 +261,23 @@ final class PadHub: NSObject, ObservableObject, CBCentralManagerDelegate {
                 let time = now
                 nearby.removeAll { time - $0.seen > 10 }
             }
-        } else if sessions.isEmpty && scanning { return }
-        if !scanning && sessions.isEmpty && closing.isEmpty { timer?.invalidate(); timer = nil }
+        } else if sessions.isEmpty && scanning && j20Probes.isEmpty { return }
+        if !scanning && sessions.isEmpty && closing.isEmpty && (j20Active == nil || j20Active?.finished == true) { timer?.invalidate(); timer = nil }
         objectWillChange.send()
     }
 
     var diagnostics: String {
         var lines = ["VoidLink Pro 1.2 · 广播 \(hits) · Nintendo \(nintendo)",
-                     "合并 \(joined) · 实体 \(liveCount) · 输出 \(players.count)"]
+                     "合并 \(joined) · 实体 \(liveCount) · BLE 输出 \(JoyRouting.players(physicalPads, joined: joined).count)"]
         for (prefix,total) in unmatched.sorted(by: { $0.key < $1.key }) {
             lines.append("未识别 \(prefix) × \(total)")
         }
         for s in sessions {
             lines.append("\n\(s.model.name) #\(s.suffix) · \(s.stage.rawValue) · \(s.channelName) · \(s.meter.total) 帧 · 异常 \(s.invalid)")
             lines.append(contentsOf:s.history.suffix(14))
+        }
+        for item in j20Probes {
+            lines.append("\n\(item.name) · \(item.detail)")
         }
         return lines.joined(separator:"\n")
     }

@@ -49,6 +49,9 @@
 		504C00000000000000000021 /* PLProLinkBridge.swift in Sources */ = {isa = PBXBuildFile; fileRef = 504C00000000000000000020 /* PLProLinkBridge.swift */; };
 		504C00000000000000000011 /* PLProInput.swift in Sources */ = {isa = PBXBuildFile; fileRef = 504C00000000000000000010 /* PLProInput.swift */; };
 		504C00000000000000000001 /* PLFeedback.swift in Sources */ = {isa = PBXBuildFile; fileRef = 504C00000000000000000000 /* PLFeedback.swift */; };
+		504C000000000000000000D1 /* PLSystemJoyMapping.swift in Sources */ = {isa = PBXBuildFile; fileRef = 504C000000000000000000D0 /* PLSystemJoyMapping.swift */; };
+		504C000000000000000000C1 /* PLSystemJoyHub.swift in Sources */ = {isa = PBXBuildFile; fileRef = 504C000000000000000000C0 /* PLSystemJoyHub.swift */; };
+		504C000000000000000000B1 /* PLJ20Probe.swift in Sources */ = {isa = PBXBuildFile; fileRef = 504C000000000000000000B0 /* PLJ20Probe.swift */; };
 		2A8483B430594B5C005AFB4F /* Images.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = FB290D0819B2C406004C83CF /* Images.xcassets */; };
 		2AAA4E822F7666C5001E20DC /* ControllerUtil.swift in Sources */ = {isa = PBXBuildFile; fileRef = 18A765BC2ECD51FB004784AA /* ControllerUtil.swift */; };
 		2AAA4E842F7666EE001E20DC /* LocalizationHelperExtension.swift in Sources */ = {isa = PBXBuildFile; fileRef = 84E1CDF92C4FE83400547904 /* LocalizationHelperExtension.swift */; };
@@ -444,6 +447,9 @@
 		504C00000000000000000020 /* PLProLinkBridge.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PLProLinkBridge.swift; sourceTree = "<group>"; };
 		504C00000000000000000010 /* PLProInput.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PLProInput.swift; sourceTree = "<group>"; };
 		504C00000000000000000000 /* PLFeedback.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PLFeedback.swift; sourceTree = "<group>"; };
+		504C000000000000000000D0 /* PLSystemJoyMapping.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PLSystemJoyMapping.swift; sourceTree = "<group>"; };
+		504C000000000000000000C0 /* PLSystemJoyHub.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PLSystemJoyHub.swift; sourceTree = "<group>"; };
+		504C000000000000000000B0 /* PLJ20Probe.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PLJ20Probe.swift; sourceTree = "<group>"; };
 		2AC1E3822F507D80004F76C0 /* GenericUtils.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GenericUtils.swift; sourceTree = "<group>"; };
 		2AC1EAFA2F922602004EDA80 /* UIStackExtension.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = UIStackExtension.swift; sourceTree = "<group>"; };
 		2B7A10012FFB000100000001 /* SettingsTouchVelocityPreview.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SettingsTouchVelocityPreview.swift; sourceTree = "<group>"; };
@@ -1333,6 +1339,9 @@
 			isa = PBXGroup;
 			children = (
 				504C00000000000000000000 /* PLFeedback.swift */,
+				504C000000000000000000D0 /* PLSystemJoyMapping.swift */,
+				504C000000000000000000C0 /* PLSystemJoyHub.swift */,
+				504C000000000000000000B0 /* PLJ20Probe.swift */,
 				504C00000000000000000010 /* PLProInput.swift */,
 				504C00000000000000000020 /* PLProLinkBridge.swift */,
 				504C00000000000000000030 /* PLProPanel.swift */,
@@ -1780,6 +1789,9 @@
 				504C00000000000000000021 /* PLProLinkBridge.swift in Sources */,
 				504C00000000000000000011 /* PLProInput.swift in Sources */,
 				504C00000000000000000001 /* PLFeedback.swift in Sources */,
+				504C000000000000000000D1 /* PLSystemJoyMapping.swift in Sources */,
+				504C000000000000000000C1 /* PLSystemJoyHub.swift in Sources */,
+				504C000000000000000000B1 /* PLJ20Probe.swift in Sources */,
 				FB89462F19F646E200339C8A /* Connection.m in Sources */,
 				FB9AFD321A7D867C00872C98 /* AppAssetRetriever.m in Sources */,
 				843E93BE2C41528700B1651F /* OrientationHelper.swift in Sources */,

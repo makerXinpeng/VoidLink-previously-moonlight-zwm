@@ -268,10 +268,15 @@ struct JoyFrame: Equatable {
     var left = SIMD2<Double>.zero
     var right = SIMD2<Double>.zero
 }
+enum PadFamily: Equatable {
+    case switch2, systemJoy
+}
 struct PhysicalPad {
     let id: UUID
     let kind: PadKind
     let frame: JoyFrame
+    var family: PadFamily = .switch2
+    var name: String? = nil
 }
 struct PlayerPad {
     let ids: [UUID]

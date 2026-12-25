@@ -941,7 +941,7 @@ typedef struct {
 
 #if !TARGET_OS_TV
 - (uint16_t)proNativeMask {
-    return _multiController ? (uint8_t)_controllerNumbers : 0;
+    return _multiController ? (uint8_t)_controllerNumbers : (_controllerNumbers ? 1 : 0);
 }
 
 // Change membership after Swift has released the old controls, before sending
@@ -1992,7 +1992,7 @@ double rc_expo(double x, double expo) {
     
     for (int i = startPlayIndex; i < 4; i++) {
 #if !TARGET_OS_TV
-        if (_multiController && i != 0 && (self.proMask & (1u << i))) continue;
+        if (_multiController && (self.proMask & (1u << i))) continue;
 #endif
         if (!(_controllerNumbers & (1 << i))) {
             _controllerNumbers |= (1 << i);
@@ -2022,6 +2022,10 @@ double rc_expo(double x, double expo) {
 }
 
 +(bool) isSupportedGamepad:(GCController*) controller {
+#if !TARGET_OS_TV
+    // ProLink owns these system controllers so a single endpoint is not sent twice.
+    if ([ProLinkBridge managesSystemController:controller]) return false;
+#endif
     return controller.extendedGamepad != nil;
 }
 
@@ -2041,12 +2045,19 @@ double rc_expo(double x, double expo) {
 
 +(int) getConnectedGamepadMask:(StreamConfiguration*)streamConfig {
     int mask = 0;
+#if !TARGET_OS_TV
+    [ProLinkBridge refreshSystemControllers];
+    uint16_t native = 0;
+#endif
     
     if (streamConfig.multiController) {
         int i = 0;
         for (GCController* controller in [GCController controllers]) {
             if ([ControllerSupport isSupportedGamepad:controller]) {
                 mask |= 1 << i++;
+#if !TARGET_OS_TV
+                native = (uint16_t)mask;
+#endif
             }
         }
     }
@@ -2054,15 +2065,21 @@ double rc_expo(double x, double expo) {
         // Some games don't deal with having controller reconnected
         // properly so always report controller 1 if not in MC mode
         mask = 0x1;
+#if !TARGET_OS_TV
+        for (GCController* controller in [GCController controllers]) {
+            if ([ControllerSupport isSupportedGamepad:controller]) { native = 1; break; }
+        }
+#endif
     }
     
 #if !TARGET_OS_TV
     if ([ProLinkBridge isLive]) {
         if (streamConfig.multiController && streamConfig.emulatedControllerType == LI_CTYPE_UNKNOWN) {
             // Native assignment in Both mode starts on the second player.
-            mask = ((mask << 1) & 0xF) | 1;
+            native = (native << 1) & 0xE;
+            mask = native | 1;
         }
-        mask |= [ProLinkBridge maskAlongside:(uint16_t)mask];
+        mask |= [ProLinkBridge maskAlongside:native];
     }
 #endif
 
